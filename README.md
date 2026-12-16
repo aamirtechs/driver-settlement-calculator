@@ -66,6 +66,7 @@ Rules, in plain terms:
 ```sh
 python3 driver_settlement_calculator.py examples/week.json
 python3 driver_settlement_calculator.py examples/week.json --json
+python3 driver_settlement_calculator.py examples/week.json --format csv > settlement.csv
 python3 driver_settlement_calculator.py examples/week.json --check
 python3 driver_settlement_calculator.py examples/minimal.json
 python3 driver_settlement_calculator.py examples/per-mile.json
@@ -75,6 +76,12 @@ python3 driver_settlement_calculator.py examples/per-mile.json
 it prints OK and exits 0 when the input is valid, and exits 2
 with an error message when it is not, so it works as a gate in a
 script or CI run. It prints no breakdown.
+
+`--format csv` prints a header and one spreadsheet row, with money shown to
+exactly two decimal places and each deduction kept in a JSON list in the
+`deductions` cell. A missing `week_ending` is blank. Text that a spreadsheet
+might interpret as a formula is prefixed with an apostrophe. When appending
+multiple exports to the same file, keep the header only once.
 
 ## Real output
 
@@ -213,7 +220,7 @@ amount, not both. `--check` applies exactly these rules.
 python3 -m unittest discover -s tests
 ```
 
-37 tests pass, covering percent pay math, per-mile math, advances
+40 tests pass, covering percent pay math, per-mile math, advances
 and deductions subtraction, escrow percent and fixed, ending
-balance carry, JSON output shape, --check failures on bad input,
+balance carry, JSON and CSV output, --check failures on bad input,
 and edge cases (zero revenue, zero deductions, zero miles).

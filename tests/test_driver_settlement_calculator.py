@@ -1,8 +1,11 @@
 """Tests for driver_settlement_calculator."""
 
+import csv
+import io
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -204,6 +207,47 @@ class TestCli(unittest.TestCase):
         self.assertEqual(data["driver"], "Maria Lopez")
         self.assertEqual(data["net_pay"], 2785.81)
         self.assertEqual(data["ending_balance"], 2906.31)
+
+    def test_csv_header_and_settlement_row(self):
+        proc = self.run_cli(str(ROOT / "examples" / "week.json"), "--format", "csv")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        rows = list(csv.reader(io.StringIO(proc.stdout)))
+        self.assertEqual(len(rows), 2)
+        header, values = rows
+        self.assertEqual(header, [
+            "driver", "week_ending", "pay_basis", "gross_revenue", "gross_pay",
+            "advances", "deductions", "deductions_total", "escrow_withheld",
+            "total_deductions", "net_pay", "starting_balance", "ending_balance",
+        ])
+        self.assertEqual(len(values), len(header))
+        row = dict(zip(header, values))
+        self.assertEqual(row["driver"], "Maria Lopez")
+        self.assertEqual(row["week_ending"], "2026-10-31")
+        self.assertEqual(row["gross_pay"], "3858.75")
+        self.assertEqual(row["deductions_total"], "380.00")
+        self.assertEqual(row["net_pay"], "2785.81")
+        self.assertEqual(row["ending_balance"], "2906.31")
+        self.assertEqual(json.loads(row["deductions"])[0], {"name": "Fuel", "amount": 180.0})
+
+    def test_csv_quotes_text_and_leaves_missing_date_blank(self):
+        for driver, expected in [('Rivera, "Dispatch"', 'Rivera, "Dispatch"'),
+                                 ("- Dispatch", "'- Dispatch")]:
+            with self.subTest(driver=driver), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "week.json"
+                path.write_text(json.dumps(base(driver=driver)), encoding="utf-8")
+                proc = self.run_cli(str(path), "--format", "csv")
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                rows = list(csv.DictReader(io.StringIO(proc.stdout)))
+                self.assertEqual(len(rows), 1)
+                self.assertEqual(rows[0]["driver"], expected)
+                self.assertEqual(rows[0]["week_ending"], "")
+
+    def test_explicit_json_matches_legacy_json_flag(self):
+        sample = str(ROOT / "examples" / "week.json")
+        legacy = self.run_cli(sample, "--json")
+        explicit = self.run_cli(sample, "--format", "json")
+        self.assertEqual(explicit.returncode, 0, explicit.stderr)
+        self.assertEqual(explicit.stdout, legacy.stdout)
 
     def test_text_output_contains_lines(self):
         proc = self.run_cli(str(ROOT / "examples" / "week.json"))

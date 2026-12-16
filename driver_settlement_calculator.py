@@ -35,10 +35,13 @@ Usage:
 
     python3 driver_settlement_calculator.py examples/week.json
     python3 driver_settlement_calculator.py examples/week.json --json
+    python3 driver_settlement_calculator.py examples/week.json --format csv
     python3 driver_settlement_calculator.py examples/week.json --check
 """
 
 import argparse
+import csv
+import io
 import json
 import sys
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
@@ -296,12 +299,52 @@ def format_text(result):
     return "\n".join(lines) + "\n"
 
 
+
+CSV_FIELDS = (
+    "driver", "week_ending", "pay_basis", "gross_revenue", "gross_pay",
+    "advances", "deductions", "deductions_total", "escrow_withheld",
+    "total_deductions", "net_pay", "starting_balance", "ending_balance",
+)
+
+
+def _spreadsheet_text(value):
+    """Write a text field without spreadsheet formula interpretation."""
+    text = "" if value is None else str(value)
+    if (text.startswith(("\t", "\r", "\n"))
+            or text.lstrip().startswith(("=", "+", "-", "@"))):
+        return "'" + text
+    return text
+
+
+def format_csv(result):
+    """Render one settlement row and a stable header for spreadsheet imports."""
+    output = io.StringIO(newline="")
+    # Quote all cells so embedded delimiters and either newline are preserved.
+    writer = csv.writer(output, lineterminator="\n", quoting=csv.QUOTE_ALL)
+    row = [
+        _spreadsheet_text(result["driver"]),
+        _spreadsheet_text(result["week_ending"]),
+        result["pay_basis"],
+    ]
+    for field in CSV_FIELDS[3:]:
+        if field == "deductions":
+            row.append(json.dumps(result[field], ensure_ascii=False))
+        else:
+            row.append("%.2f" % result[field])
+    writer.writerow(CSV_FIELDS)
+    writer.writerow(row)
+    return output.getvalue()
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Compute a weekly driver settlement breakdown.")
     parser.add_argument("settlement", help="JSON settlement file")
-    parser.add_argument("--json", action="store_true",
-                        help="print the breakdown as JSON")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--format", choices=("text", "json", "csv"),
+                        default="text", help="output format (default: text)")
+    output.add_argument("--json", dest="format", action="store_const",
+                        const="json", help="print the breakdown as JSON")
     parser.add_argument("--check", action="store_true",
                         help="validate only: exit 0 when valid, non-zero "
                         "when invalid, without printing a breakdown")
@@ -315,8 +358,10 @@ def main(argv=None):
         print("OK: settlement for %s is valid" % settlement["driver"])
         return 0
     result = compute_settlement(settlement)
-    if args.json:
+    if args.format == "json":
         print(json.dumps(result, indent=2))
+    elif args.format == "csv":
+        print(format_csv(result), end="")
     else:
         print(format_text(result), end="")
     return 0
